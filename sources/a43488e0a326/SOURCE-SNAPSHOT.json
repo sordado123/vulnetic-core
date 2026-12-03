@@ -1,0 +1,7 @@
+{
+  "original_revision": "a43488e0a3265aa4418e25734dd88f4efb3e2d52",
+  "base_revision": "5f2200d56cb3",
+  "legal_changes": "Preserves the reviewed legal overlay and notices. Chat status reconciliation, operator request tracking and tool outcome reporting.",
+  "excluded": "Git history, operator documents, configurations, keys, databases, logs, binaries and runtime artifacts.",
+  "reconstruction": "Application built from this source tree with the updated static chat frontend. No tests, paid LLM calls or extra backups for this update by user request. Gateway and customer agents remain unchanged."
+}

@@ -4,6 +4,7 @@ This public source release covers the historical artifacts listed in binary-sour
 
 | Component | Source revision | Location |
 | --- | --- | --- |
+| Chat execution status 1.1.18+a43488e0a326 | a43488e0a3265aa4418e25734dd88f4efb3e2d52 | [sources/a43488e0a326](sources/a43488e0a326) |
 | Session context memory 1.1.17+5f2200d56cb3 | 5f2200d56cb3442400fff0af1ee4f53767ad28e9 | [sources/5f2200d56cb3](sources/5f2200d56cb3) |
 | Local document reading 1.1.16+780b72e33210 | 780b72e3321005af4ac47ac49f5082aad43b3ac2 | [sources/780b72e33210](sources/780b72e33210) |
 | Local document reading 1.1.15+cf40fb8b6fa3 | cf40fb8b6fa332b2734e51cb26d01088724abced | [sources/cf40fb8b6fa3](sources/cf40fb8b6fa3) |
@@ -46,3 +47,5 @@ This update adds read_document for scoped local PDF/image extraction through the
 This update prepares Poppler/Tesseract during initial Linux agent installation, adds a dependency-only installer mode that exits before accessing enrollment or lease state, and exposes its command in VPS executors. It preserves read_document for scoped local PDF/image extraction through the customer executor. Poppler reads native PDF text; Tesseract reads images and scanned PDF pages. Original files stay on the executor. Returned text follows the normal configured model/evidence flow. Missing dependencies require one-time VPS administrator installation without re-enrollment. No OCR service is called. No tests or extra backups were run by user request; application and gateway are replaced, preserving customer agent binaries, RLS and absolute executor deadlines. Source availability does not assert production activation; see PUBLICATION.json.
 
 This update adds context_status, compress_context, search_context and restore_context to account-bound persisted sessions. Summaries retain pending decisions and evidence references; original transcript records/proofs remain. Search/restore cannot select other sessions or replay tools. Existing remote execution, OCR and research behavior remain. No tests or extra backups were run by user request; only the application is replaced, preserving gateway, agent binaries, RLS and absolute executor deadlines. Source availability does not assert production activation; see PUBLICATION.json.
+
+Chat status reconciliation, operator request tracking and tool outcome reporting.

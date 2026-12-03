@@ -127,5 +127,12 @@
     "role": "Account/session context search, restoration and incremental compaction",
     "base_revision": "780b72e33210",
     "legal_overlay": "Preserved reviewed overlay; existing legal overlay; system-installed OCR tools are not bundled."
+  },
+  {
+    "source_revision": "a43488e0a3265aa4418e25734dd88f4efb3e2d52",
+    "directory": "sources/a43488e0a326",
+    "role": "Chat status reconciliation, operator request tracking and tool outcome reporting",
+    "base_revision": "5f2200d56cb3",
+    "legal_overlay": "Preserved reviewed overlay; existing legal overlay; system-installed OCR tools are not bundled."
   }
 ]
