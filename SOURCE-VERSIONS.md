@@ -4,6 +4,7 @@ This public source release covers the historical artifacts listed in binary-sour
 
 | Component | Source revision | Location |
 | --- | --- | --- |
+| Chat command diagnostics 1.1.20+a32cba328fd1 | a32cba328fd117233a45b1b9c74181d958ce995c | [sources/a32cba328fd1](sources/a32cba328fd1) |
 | Document and context reading 1.1.19+bb544f8be285 | bb544f8be285f2e453a0fbe8fc74619be47670c3 | [sources/bb544f8be285](sources/bb544f8be285) |
 | Chat execution status 1.1.18+a43488e0a326 | a43488e0a3265aa4418e25734dd88f4efb3e2d52 | [sources/a43488e0a326](sources/a43488e0a326) |
 | Session context memory 1.1.17+5f2200d56cb3 | 5f2200d56cb3442400fff0af1ee4f53767ad28e9 | [sources/5f2200d56cb3](sources/5f2200d56cb3) |
@@ -52,3 +53,5 @@ This update adds context_status, compress_context, search_context and restore_co
 Chat status reconciliation, operator request tracking and tool outcome reporting.
 
 Scoped PDF path diagnostics and exact transcript record restoration.
+
+Command termination and first reported error for chat operators.

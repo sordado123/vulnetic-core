@@ -1,0 +1,7 @@
+{
+  "original_revision": "a32cba328fd117233a45b1b9c74181d958ce995c",
+  "base_revision": "bb544f8be285",
+  "legal_changes": "Preserves the reviewed legal overlay and notices. Command termination and first reported error for chat operators.",
+  "excluded": "Git history, operator documents, configurations, keys, databases, logs, binaries and runtime artifacts.",
+  "reconstruction": "Application built from this source tree with the unchanged production frontend. No tests, paid LLM calls or extra backups for this update by user request. Updated application and gateway; customer agent binaries unchanged."
+}
