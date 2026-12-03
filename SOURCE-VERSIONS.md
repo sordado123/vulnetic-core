@@ -4,6 +4,7 @@ This public source release covers the historical artifacts listed in binary-sour
 
 | Component | Source revision | Location |
 | --- | --- | --- |
+| Chat validation summary 1.1.21+d5d9a3a7c5f4 | d5d9a3a7c5f494a1809afe051d1882bf75b74fed | [sources/d5d9a3a7c5f4](sources/d5d9a3a7c5f4) |
 | Chat command diagnostics 1.1.20+a32cba328fd1 | a32cba328fd117233a45b1b9c74181d958ce995c | [sources/a32cba328fd1](sources/a32cba328fd1) |
 | Document and context reading 1.1.19+bb544f8be285 | bb544f8be285f2e453a0fbe8fc74619be47670c3 | [sources/bb544f8be285](sources/bb544f8be285) |
 | Chat execution status 1.1.18+a43488e0a326 | a43488e0a3265aa4418e25734dd88f4efb3e2d52 | [sources/a43488e0a326](sources/a43488e0a326) |
@@ -55,3 +56,5 @@ Chat status reconciliation, operator request tracking and tool outcome reporting
 Scoped PDF path diagnostics and exact transcript record restoration.
 
 Command termination and first reported error for chat operators.
+
+Chat summaries distinguish rejected input from executor results.

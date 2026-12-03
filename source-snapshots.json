@@ -148,5 +148,12 @@
     "role": "Command termination and first reported error for chat operators",
     "base_revision": "bb544f8be285",
     "legal_overlay": "Preserved reviewed overlay; existing legal overlay; system-installed OCR tools are not bundled."
+  },
+  {
+    "source_revision": "d5d9a3a7c5f494a1809afe051d1882bf75b74fed",
+    "directory": "sources/d5d9a3a7c5f4",
+    "role": "Chat summaries distinguish rejected input from executor results",
+    "base_revision": "a32cba328fd1",
+    "legal_overlay": "Preserved reviewed overlay; existing legal overlay; system-installed OCR tools are not bundled."
   }
 ]

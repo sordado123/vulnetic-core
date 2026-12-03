@@ -1,0 +1,7 @@
+{
+  "original_revision": "d5d9a3a7c5f494a1809afe051d1882bf75b74fed",
+  "base_revision": "a32cba328fd1",
+  "legal_changes": "Preserves the reviewed legal overlay and notices. Chat summaries distinguish rejected input from executor results.",
+  "excluded": "Git history, operator documents, configurations, keys, databases, logs, binaries and runtime artifacts.",
+  "reconstruction": "Application built from this source tree with the unchanged production frontend. No tests, paid LLM calls or extra backups for this update by user request. Application-only update."
+}
