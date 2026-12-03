@@ -1,0 +1,7 @@
+{
+  "original_revision": "bb544f8be285f2e453a0fbe8fc74619be47670c3",
+  "base_revision": "a43488e0a326",
+  "legal_changes": "Preserves the reviewed legal overlay and notices. Scoped PDF path diagnostics and exact transcript record restoration.",
+  "excluded": "Git history, operator documents, configurations, keys, databases, logs, binaries and runtime artifacts.",
+  "reconstruction": "Application built from this source tree with the unchanged production frontend. No tests, paid LLM calls or extra backups for this update by user request. Gateway and customer agents remain unchanged."
+}

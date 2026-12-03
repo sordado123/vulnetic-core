@@ -4,6 +4,7 @@ This public source release covers the historical artifacts listed in binary-sour
 
 | Component | Source revision | Location |
 | --- | --- | --- |
+| Document and context reading 1.1.19+bb544f8be285 | bb544f8be285f2e453a0fbe8fc74619be47670c3 | [sources/bb544f8be285](sources/bb544f8be285) |
 | Chat execution status 1.1.18+a43488e0a326 | a43488e0a3265aa4418e25734dd88f4efb3e2d52 | [sources/a43488e0a326](sources/a43488e0a326) |
 | Session context memory 1.1.17+5f2200d56cb3 | 5f2200d56cb3442400fff0af1ee4f53767ad28e9 | [sources/5f2200d56cb3](sources/5f2200d56cb3) |
 | Local document reading 1.1.16+780b72e33210 | 780b72e3321005af4ac47ac49f5082aad43b3ac2 | [sources/780b72e33210](sources/780b72e33210) |
@@ -49,3 +50,5 @@ This update prepares Poppler/Tesseract during initial Linux agent installation, 
 This update adds context_status, compress_context, search_context and restore_context to account-bound persisted sessions. Summaries retain pending decisions and evidence references; original transcript records/proofs remain. Search/restore cannot select other sessions or replay tools. Existing remote execution, OCR and research behavior remain. No tests or extra backups were run by user request; only the application is replaced, preserving gateway, agent binaries, RLS and absolute executor deadlines. Source availability does not assert production activation; see PUBLICATION.json.
 
 Chat status reconciliation, operator request tracking and tool outcome reporting.
+
+Scoped PDF path diagnostics and exact transcript record restoration.

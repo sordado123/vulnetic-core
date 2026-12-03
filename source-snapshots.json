@@ -134,5 +134,12 @@
     "role": "Chat status reconciliation, operator request tracking and tool outcome reporting",
     "base_revision": "5f2200d56cb3",
     "legal_overlay": "Preserved reviewed overlay; existing legal overlay; system-installed OCR tools are not bundled."
+  },
+  {
+    "source_revision": "bb544f8be285f2e453a0fbe8fc74619be47670c3",
+    "directory": "sources/bb544f8be285",
+    "role": "Scoped PDF path diagnostics and exact transcript record restoration",
+    "base_revision": "a43488e0a326",
+    "legal_overlay": "Preserved reviewed overlay; existing legal overlay; system-installed OCR tools are not bundled."
   }
 ]
