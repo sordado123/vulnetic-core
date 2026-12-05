@@ -21,5 +21,14 @@
   "executor_binaries_unchanged": true,
   "gateway_sources_revision": "780b72e3321005af4ac47ac49f5082aad43b3ac2",
   "hosted_gateway_binary_sha256": "3c7acd9c2aefc3265e7a7b2b002bf7c114f0c6f84f3723d723948d11c8983fea",
-  "gateway_updated": false
+  "gateway_updated": false,
+  "partial_source_updates": [
+    {
+      "version": "1.1.24",
+      "revision": "2f2cfb2cbdecf1f4ade56880a720bb3d53ba4bd3",
+      "base_source_directory": "sources/d5d9a3a7c5f4",
+      "directory": "publication/1.1.24",
+      "complete_hosted_source": false
+    }
+  ]
 }

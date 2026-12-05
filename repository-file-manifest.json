@@ -2589,8 +2589,8 @@
     },
     {
       "path": "PUBLICATION.json",
-      "bytes": 1452,
-      "sha256": "fc86747ebfb804ee8a34fabc32e0f10469cb753dc0fa4eeffb2382c6b73aa559"
+      "bytes": 1722,
+      "sha256": "ea81aacd912305666d258fc8f3ed72e9bb525b6e5e81971ba56bdbd2156c7fe2"
     },
     {
       "path": "README.md",
@@ -2754,8 +2754,8 @@
     },
     {
       "path": "SOURCE-VERSIONS.md",
-      "bytes": 9020,
-      "sha256": "b87d970fb8b4e7ad8e6fc7181c2ff421b9318a73251528fd25750a3c231e862e"
+      "bytes": 9160,
+      "sha256": "a81cecf9c8e123f4bbe19efea0525f5310c5f959fefdd99977c1590dbb724835"
     },
     {
       "path": "sources/5dd361d9b11d/.dockerignore",
@@ -126396,6 +126396,21 @@
       "path": "sources/d5d9a3a7c5f4/web/tsconfig.scripts.json",
       "bytes": 166,
       "sha256": "0fb4f4960f5a41124d98a770c6935635a9f2d91159e22473fc6ef66a334fcbd3"
+    },
+    {
+      "path": "publication/1.1.24/README.md",
+      "bytes": 1283,
+      "sha256": "0e8ac018d868f28e7a80d48bb585b21218493f70bf79865c7c9fc53697d91a16"
+    },
+    {
+      "path": "publication/1.1.24/apply-prompts.mjs",
+      "bytes": 2038,
+      "sha256": "a9fe6be9d0523de20589ff19b6db8fc35e54a21287599a2cbb281b8d6c6d5dd6"
+    },
+    {
+      "path": "publication/1.1.24/core.patch",
+      "bytes": 17277,
+      "sha256": "ae352bb6ce59035834f0f8933eb7f38e5df866ec65a62c3bcd1442d9ca91cfbe"
     }
   ]
 }

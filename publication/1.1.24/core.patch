@@ -1,0 +1,418 @@
+diff --git a/agent/finding_quality_seed_test.go b/agent/finding_quality_seed_test.go
+index f13ceac..bfc479b 100644
+--- a/agent/finding_quality_seed_test.go
++++ b/agent/finding_quality_seed_test.go
+@@ -5,2 +5,15 @@ import "testing"
+ 
++func TestDefaultPromptRoleBoundaries(t *testing.T) {
++	planner := plannerSystem("review", "", "")
++	if strings.Contains(planner, "use Bash") || !strings.Contains(planner, "read-only with respect to the target") {
++		t.Fatal("planner must use stored evidence for planning")
++	}
++	for _, body := range []string{workerSystem("", "", "", ""), settleWrapUpPrompt, workerTaskTimeoutDefault} {
++		if strings.Contains(body, "Confirmed vulnerability → report_finding") ||
++			strings.Contains(body, "confirmed findings with report_finding") || !strings.Contains(strings.ToLower(body), "candidate") {
++			t.Fatal("worker must describe its submission as a candidate")
++		}
++	}
++}
++
+ // The finding quality gates (attacker-goal proof standard, measured impact,
+diff --git a/agent/tools.go b/agent/tools.go
+index 53ca75d..bde95ca 100644
+--- a/agent/tools.go
++++ b/agent/tools.go
+@@ -1506,12 +1506,14 @@ func (t *ToolSet) addFinding() actool.CoreTool {
+ 		}
+-		if t.notifyFinding != nil {
+-			iid := input.IntentID
+-			if iid <= 0 {
+-				iid = t.ownerNode
++		if !recorded.Reused {
++			if t.notifyFinding != nil {
++				iid := input.IntentID
++				if iid <= 0 {
++					iid = t.ownerNode
++				}
++				t.notifyFinding(iid, a.Summary)
++			} else if t.notify != nil {
++				t.notify()
+ 			}
+-			t.notifyFinding(iid, a.Summary)
+-		} else if t.notify != nil {
+-			t.notify()
++			t.writes.Findings++
+ 		}
+-		t.writes.Findings++
+ 		// Keep the first line's node-ID contract for existing reporter triggers.
+diff --git a/agent/wrapup.go b/agent/wrapup.go
+index 26e3c05..832318b 100644
+--- a/agent/wrapup.go
++++ b/agent/wrapup.go
+@@ -182,3 +182,3 @@ var taskTimeoutWrapupDefaults = map[string]string{
+ 
+-const workerTaskTimeoutDefault = "**The entire task has reached its timeout limit and is about to end** (not your run's budget — the whole engagement is out of time). This is the last chance: (1) write back [ALL] content you've identified but not yet persisted — new assets with insert_assets, exploration conclusions/facts with record_fact, confirmed findings with report_finding; (2) do not start any new commands/probes; (3) **finally, in a single standalone sentence of plain text** summarize your key conclusions on this intent."
++const workerTaskTimeoutDefault = "**The entire task has reached its timeout limit and is about to end** (not your run's budget — the whole engagement is out of time). This is the last chance: (1) write back [ALL] content you've identified but not yet persisted — new assets with insert_assets, exploration conclusions/facts with record_fact, evidence-backed candidates with report_finding; (2) do not start any new commands/probes; (3) **finally, in a single standalone sentence of plain text** summarize your key conclusions on this intent."
+ 
+diff --git a/db/catalog_isolation_test.go b/db/catalog_isolation_test.go
+index 47da61c..e126797 100644
+--- a/db/catalog_isolation_test.go
++++ b/db/catalog_isolation_test.go
+@@ -3,2 +3,3 @@ package db
+ import (
++	"crypto/sha256"
+ 	"encoding/json"
+@@ -9,2 +10,39 @@ import (
+ 
++func TestDefaultPromptUpgradePreservesEdits(t *testing.T) {
++	d := betaTestDB(t)
++	name := fmt.Sprintf("prompt-upgrade-%d", time.Now().UnixNano())
++	account, _, err := d.CreateAccountWithAdmin(name, name+"@example.test", "fixture", func(pg *DB) error {
++		return pg.SeedAccountAgents(map[string]string{"planner": "old", "worker": "custom"})
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		d.Exec("DELETE FROM users WHERE account_id=$1", account.ID)
++		d.Exec("DELETE FROM accounts WHERE id=$1", account.ID)
++	})
++	pg := d.ForAccount(account.ID)
++	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("old")))
++	for _, key := range []string{"planner", "worker"} {
++		for i := 0; i < 2; i++ {
++			if err := pg.UpgradeDefaultPrompt(key, hash, "new", "fixture upgrade"); err != nil {
++				t.Fatal(err)
++			}
++		}
++		a, err := pg.GetAgentByKey(key)
++		if err != nil || a == nil {
++			t.Fatalf("agent %s: %v", key, err)
++		}
++		versions, err := pg.ListPromptVersions(a.ID)
++		if err != nil {
++			t.Fatal(err)
++		}
++		current, err := pg.CurrentPrompt(a.ID)
++		if err != nil || (key == "planner" && (current != "new" || len(versions) != 2)) ||
++			(key == "worker" && (current != "custom" || len(versions) != 1)) {
++			t.Fatalf("%s has %q and %d versions: %v", key, current, len(versions), err)
++		}
++	}
++}
++
+ func TestBetaCatalogIsolationWithoutRLS(t *testing.T) {
+diff --git a/db/config.go b/db/config.go
+index 46a9c0e..62900f8 100644
+--- a/db/config.go
++++ b/db/config.go
+@@ -955,4 +955,45 @@ func (d *DB) SavePrompt(agentID int64, template, note, by string) (int, error) {
+ 	}
++	ver, err := appendPromptTx(tx, agentID, template, note, by)
++	if err != nil {
++		return 0, err
++	}
++	return ver, tx.Commit()
++}
++
++// Upgrade a shipped template only while its exact previous version is active.
++// Serialize with edits, retain version history, and honor subsequent rollbacks.
++func (d *DB) UpgradeDefaultPrompt(key, previousHash, template, note string) error {
++	tx, err := d.Begin()
++	if err != nil {
++		return err
++	}
++	defer tx.Rollback()
++	var id int64
++	var current sql.NullInt64
++	err = tx.QueryRow(`SELECT id,current_prompt_id FROM agents WHERE account_id=$1 AND key=$2 AND builtin FOR UPDATE`,
++		d.catalogAccount(), key).Scan(&id, &current)
++	if errors.Is(err, sql.ErrNoRows) {
++		return nil
++	}
++	if err != nil || !current.Valid {
++		return err
++	}
++	var eligible bool
++	err = tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM agent_prompts WHERE agent_id=$1 AND id=$2
++ AND encode(sha256(convert_to(template_text,'UTF8')),'hex')=$3)
++ AND NOT EXISTS (SELECT 1 FROM agent_prompts WHERE agent_id=$1 AND updated_by='system' AND note=$4)`,
++		id, current.Int64, previousHash, note).Scan(&eligible)
++	if err != nil || !eligible {
++		return err
++	}
++	if _, err := appendPromptTx(tx, id, template, note, "system"); err != nil {
++		return err
++	}
++	return tx.Commit()
++}
++
++// The caller holds the owning agent row lock.
++func appendPromptTx(tx *sql.Tx, agentID int64, template, note, by string) (int, error) {
+ 	var ver int
+-	if err := tx.QueryRow(`SELECT COALESCE(max(version),0)+1 FROM agent_prompts WHERE agent_id=$1 AND agent_id IN(SELECT id FROM agents WHERE account_id=`+d.catalogSQL()+`)`, agentID).Scan(&ver); err != nil {
++	if err := tx.QueryRow(`SELECT COALESCE(max(version),0)+1 FROM agent_prompts WHERE agent_id=$1`, agentID).Scan(&ver); err != nil {
+ 		return 0, err
+@@ -967,3 +1008,3 @@ func (d *DB) SavePrompt(agentID int64, template, note, by string) (int, error) {
+ 	}
+-	return ver, tx.Commit()
++	return ver, nil
+ }
+diff --git a/db/finding_replay_test.go b/db/finding_replay_test.go
+new file mode 100644
+index 0000000..60f3771
+--- /dev/null
++++ b/db/finding_replay_test.go
+@@ -0,0 +1,109 @@
++package db
++
++import (
++	"context"
++	"database/sql"
++	"fmt"
++	"testing"
++)
++
++// Two independent submissions of an identical observation should retain both
++// intent edges but produce one reportable row.
++func TestConcurrentFindingReplay(t *testing.T) {
++	d, err := Open(testDSN(t))
++	if err != nil {
++		t.Skipf("postgres unavailable: %v", err)
++	}
++	defer d.Close()
++	task, err := d.CreateTask("concurrent evidence fixture", "review stored evidence", nil, 0, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer d.DeleteTask(task.ID)
++	store := d.Exploration(task.ExplorationID)
++	base := RecordFindingInput{TaskID: task.ID, ExplorationID: task.ExplorationID, VulnClass: "fixture", Severity: "low", Summary: "record mismatch", Evidence: "fixture row 14 differs from approved snapshot"}
++	ctx := context.Background()
++	account, err := d.AccountIDForTask(task.ID)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ctx = WithExecutionOwner(ctx, account, 0)
++	snapshot := TrafficEvidenceSnapshot{SourceTrafficID: "fixture-14", Method: "GET", URL: "https://example.invalid/review", Status: 200}
++	snapshot.ID = TrafficSnapshotID(snapshot)
++	proof := []PreparedTrafficEvidence{{Ref: TrafficRef{Role: "supporting", TrafficID: snapshot.SourceTrafficID}, Snapshot: snapshot}}
++	record := func(in RecordFindingInput, refs []PreparedTrafficEvidence) (*RecordedFinding, error) {
++		var out *RecordedFinding
++		err := d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
++			var err error
++			out, err = RecordFindingTx(ctx, tx, in, refs)
++			return err
++		})
++		return out, err
++	}
++	type result struct {
++		finding *RecordedFinding
++		err     error
++	}
++	start := make(chan struct{})
++	results := make(chan result, 2)
++	var inputs []RecordFindingInput
++	for i := 0; i < 2; i++ {
++		in := base
++		in.Worker = fmt.Sprintf("review-%d", i)
++		in.IntentID, err = store.AddNode(KindIntent, map[string]any{"summary": "review record"}, 1, "done", in.Worker, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		inputs = append(inputs, in)
++	}
++	for _, in := range inputs {
++		go func(in RecordFindingInput) {
++			<-start
++			f, err := record(in, proof)
++			results <- result{f, err}
++		}(in)
++	}
++	close(start)
++	first, second := <-results, <-results
++	if first.err != nil || second.err != nil {
++		t.Fatalf("record errors: %v / %v", first.err, second.err)
++	}
++	var rows, edges int
++	if err := d.QueryRow("SELECT count(*) FROM findings WHERE task_id=$1", task.ID).Scan(&rows); err != nil {
++		t.Fatal(err)
++	}
++	if err := d.QueryRow("SELECT count(*) FROM exploration_edges WHERE exploration_id=$1 AND rel='yields'", task.ExplorationID).Scan(&edges); err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("two submissions: %d findings, %d intent links", rows, edges)
++	if rows != 1 || edges != 2 || first.finding.FindingID != second.finding.FindingID || first.finding.NodeID != second.finding.NodeID {
++		t.Fatal("identical submissions must share one finding and retain both intents")
++	}
++	if first.finding.Reused == second.finding.Reused || len(first.finding.Traffic.Bindings) != 1 || len(second.finding.Traffic.Bindings) != 1 {
++		t.Fatal("exactly one write should be marked as a replay and both must return the evidence")
++	}
++	tampered := proof[0]
++	tampered.Snapshot.Status = 201
++	if _, err := record(inputs[0], []PreparedTrafficEvidence{tampered}); err == nil {
++		t.Fatal("a replay accepted changed snapshot contents with the old hash")
++	}
++	changed := inputs[0]
++	changed.Evidence += " (second sample)"
++	distinct, err := record(changed, proof)
++	if err != nil || distinct.FindingID == first.finding.FindingID {
++		t.Fatalf("new evidence must remain separate: %+v, %v", distinct, err)
++	}
++	retry, err := record(changed, proof)
++	if err != nil || retry.FindingID != distinct.FindingID {
++		t.Fatalf("retry must keep the existing record: %+v, %v", retry, err)
++	}
++	// Identical prose from unrelated intents does not establish common provenance.
++	a, err := record(inputs[0], nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	b, err := record(inputs[1], nil)
++	if err != nil || a.FindingID == b.FindingID || a.FindingID == first.finding.FindingID {
++		t.Fatalf("unlinked observations must remain distinct: %+v, %v", b, err)
++	}
++}
+diff --git a/db/finding_traffic.go b/db/finding_traffic.go
+index cfd75a2..5756d11 100644
+--- a/db/finding_traffic.go
++++ b/db/finding_traffic.go
+@@ -341,2 +341,3 @@ type RecordFindingInput struct {
+ type RecordedFinding struct {
++	Reused            bool            `json:"reused,omitempty"`
+ 	VerificationState string          `json:"verification_state,omitempty"`
+@@ -347,2 +348,52 @@ type RecordedFinding struct {
+ 
++// Match the submitted observation, including the ordered evidence bindings.
++// Similar reports with different evidence remain available for human review.
++// The caller already holds the task row lock. Looking at the rows themselves
++// also covers submissions made before this replay check was introduced.
++func exactFindingReplay(tx *sql.Tx, accountID int64, in RecordFindingInput, assets []byte, prepared []PreparedTrafficEvidence) (*RecordedFinding, error) {
++	if in.TaskID == 0 || (strings.TrimSpace(in.Evidence) == "" && len(prepared) == 0) {
++		return nil, nil
++	}
++	refs := make([][3]string, 0, len(prepared))
++	for _, p := range prepared {
++		refs = append(refs, [3]string{p.Snapshot.ID, p.Ref.Role, p.Ref.Note})
++	}
++	rawRefs, err := json.Marshal(refs)
++	if err != nil {
++		return nil, err
++	}
++	out := &RecordedFinding{Reused: true}
++	err = tx.QueryRow(`SELECT f.id, n.id FROM findings f
++JOIN exploration_nodes n ON n.id=f.node_id AND n.exploration_id=$3 AND n.kind='finding'
++WHERE f.account_id=$1 AND f.task_id=$2 AND f.vulnclass=$4 AND f.name=$5
++ AND f.severity=$6 AND f.summary=$7 AND f.evidence=$8
++ AND f.asset_ids @> $9::jsonb AND f.asset_ids <@ $9::jsonb
++ AND ($10::jsonb <> '[]'::jsonb OR EXISTS (
++      SELECT 1 FROM exploration_edges e WHERE e.exploration_id=$3 AND e.src_id=$11 AND e.rel='yields' AND e.dst_id=n.id))
++ AND COALESCE((SELECT jsonb_agg(jsonb_build_array(b.snapshot_id,b.role,b.note) ORDER BY b.position,b.id)
++               FROM finding_traffic_bindings b WHERE b.finding_id=f.id),'[]'::jsonb)=$10::jsonb
++ORDER BY f.id LIMIT 1 FOR UPDATE OF f`, accountID, in.TaskID, in.ExplorationID, in.VulnClass, in.Name, in.Severity,
++		in.Summary, in.Evidence, string(assets), string(rawRefs), in.IntentID).Scan(&out.FindingID, &out.NodeID)
++	if errors.Is(err, sql.ErrNoRows) {
++		return nil, nil
++	}
++	if err != nil {
++		return nil, err
++	}
++	// A replay must satisfy the same integrity check as a new evidence insert.
++	for _, p := range prepared {
++		if p.Snapshot.ID != TrafficSnapshotID(p.Snapshot) {
++			return nil, errors.New("evidence snapshot metadata hash mismatch")
++		}
++	}
++	if in.IntentID > 0 {
++		if _, err := tx.Exec(`INSERT INTO exploration_edges(exploration_id,src_id,rel,dst_id)
++VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, in.ExplorationID, in.IntentID, RelYields, out.NodeID); err != nil {
++			return nil, err
++		}
++	}
++	out.Traffic, err = FindingTrafficTx(tx, out.FindingID)
++	return out, err
++}
++
+ // ctx is passed in by the caller for this transaction (rather than taking
+@@ -393,2 +444,10 @@ func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, pre
+ 	}
++	assets := in.AssetIDs
++	if assets == nil {
++		assets = []int64{}
++	}
++	raw, _ := json.Marshal(assets)
++	if prior, err := exactFindingReplay(tx, accountID, in, raw, prepared); err != nil || prior != nil {
++		return prior, err
++	}
+ 	payload, _ := json.Marshal(map[string]any{"vulnclass": in.VulnClass, "name": in.Name, "severity": in.Severity, "summary": in.Summary, "evidence": map[string]any{"by": in.Worker, "poc": in.Evidence}})
+@@ -414,7 +473,2 @@ VALUES($1,'finding',$2,9,$4,$3) RETURNING id`, in.ExplorationID, string(payload)
+ 	}
+-	assets := in.AssetIDs
+-	if assets == nil {
+-		assets = []int64{}
+-	}
+-	raw, _ := json.Marshal(assets)
+ 	// account_id must be explicit: under RLS (db/schema.sql §Z2) the findings
+diff --git a/server/account_catalog.go b/server/account_catalog.go
+index 4dcec6a..c6db587 100644
+--- a/server/account_catalog.go
++++ b/server/account_catalog.go
+@@ -3,2 +3,3 @@ package server
+ import (
++	"crypto/sha256"
+ 	"encoding/json"
+@@ -8,4 +9,44 @@ import (
+ 	"github.com/sordado123/vulnetic/traffic"
++	"strings"
+ )
+ 
++func upgradeEvidencePrompts(pg *db.DB) error {
++	defaults := agent.BuiltinPromptSeeds()
++	const note = "update built-in evidence and planning terminology v1"
++	// The older shipped Planner ends after section 5. Carry only section 3
++	// across, retaining the rest of that version verbatim.
++	a, err := pg.GetAgentByKey("planner")
++	if err != nil {
++		return err
++	}
++	if a != nil {
++		current, err := pg.CurrentPrompt(a.ID)
++		if err != nil {
++			return err
++		}
++		start := "\n3. "
++		end := "\n4. "
++		before, oldSection, found := strings.Cut(current, start)
++		_, after, hasEnd := strings.Cut(oldSection, end)
++		_, sections, hasStart := strings.Cut(defaults["planner"], start)
++		replacement, _, hasNext := strings.Cut(sections, end)
++		const legacyHash = "ef192f577b8a4720e86a98969642db5b8d14c1b4a4e49fcdb417fcc7fd6c918e"
++		if fmt.Sprintf("%x", sha256.Sum256([]byte(current))) == legacyHash && found && hasEnd && hasStart && hasNext {
++			updated := before + start + replacement + end + after
++			if err := pg.UpgradeDefaultPrompt("planner", legacyHash, updated, note); err != nil {
++				return err
++			}
++		}
++	}
++	for _, prior := range []struct{ key, hash string }{
++		{"planner", "c667a849da4571ac0844ed9b9b2f9c6eba913830143fc3e7728acd2d9aa7e4df"},
++		{"worker", "08c919e4e237982b45556ed2d54097d8b45347b145e863dbb5cc4ed2abdf7b18"},
++	} {
++		if err := pg.UpgradeDefaultPrompt(prior.key, prior.hash, defaults[prior.key], note); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
+ func (s *Server) seedAccountCatalog(pg *db.DB) error {
+diff --git a/server/server.go b/server/server.go
+index 0f99da6..c9990e5 100644
+--- a/server/server.go
++++ b/server/server.go
+@@ -225,2 +225,5 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
+ 			scoped := m.pg.ForAccount(accountID)
++			if err := upgradeEvidencePrompts(scoped); err != nil {
++				panic(fmt.Errorf("update default evidence prompts: %w", err))
++			}
+ 			if err := scoped.InterruptOrphanChatRuns(0, ""); err != nil {

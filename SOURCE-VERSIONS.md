@@ -4,6 +4,7 @@ This public source release covers the historical artifacts listed in binary-sour
 
 | Component | Source revision | Location |
 | --- | --- | --- |
+| **Partial core update 1.1.24** | 2f2cfb2cbdecf1f4ade56880a720bb3d53ba4bd3 | [Evidence handling and prompt updates](publication/1.1.24/) |
 | Chat validation summary 1.1.21+d5d9a3a7c5f4 | d5d9a3a7c5f494a1809afe051d1882bf75b74fed | [sources/d5d9a3a7c5f4](sources/d5d9a3a7c5f4) |
 | Chat command diagnostics 1.1.20+a32cba328fd1 | a32cba328fd117233a45b1b9c74181d958ce995c | [sources/a32cba328fd1](sources/a32cba328fd1) |
 | Document and context reading 1.1.19+bb544f8be285 | bb544f8be285f2e453a0fbe8fc74619be47670c3 | [sources/bb544f8be285](sources/bb544f8be285) |
