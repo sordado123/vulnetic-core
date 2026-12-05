@@ -2589,8 +2589,8 @@
     },
     {
       "path": "PUBLICATION.json",
-      "bytes": 1722,
-      "sha256": "ea81aacd912305666d258fc8f3ed72e9bb525b6e5e81971ba56bdbd2156c7fe2"
+      "bytes": 2114,
+      "sha256": "f602da3e8531ce7c8f41df4218f0fdb911c30093207a005577c64f6f3b2c9f1d"
     },
     {
       "path": "README.md",
@@ -2754,8 +2754,8 @@
     },
     {
       "path": "SOURCE-VERSIONS.md",
-      "bytes": 9160,
-      "sha256": "a81cecf9c8e123f4bbe19efea0525f5310c5f959fefdd99977c1590dbb724835"
+      "bytes": 9323,
+      "sha256": "8a55e6d1db9088bbe9d1f5ddea4c4981cf626fb0cf974f23354b46c619740339"
     },
     {
       "path": "sources/5dd361d9b11d/.dockerignore",
@@ -126411,6 +126411,16 @@
       "path": "publication/1.1.24/core.patch",
       "bytes": 17277,
       "sha256": "ae352bb6ce59035834f0f8933eb7f38e5df866ec65a62c3bcd1442d9ca91cfbe"
+    },
+    {
+      "path": "publication/0.0.0-sync-test-20261205-122129/release.json",
+      "bytes": 359,
+      "sha256": "2740c5a20f7d54b79cf8c517eff28c3a4b8751a6d6eddcb8405379a25480b35c"
+    },
+    {
+      "path": "publication/0.0.0-sync-test-20261205-122129/core.patch",
+      "bytes": 355,
+      "sha256": "61d062837050320d9d4ab6e6f2fb304f8a4a3ec7af7685610084a2f143616242"
     }
   ]
 }
