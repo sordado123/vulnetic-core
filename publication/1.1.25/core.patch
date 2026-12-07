@@ -1,0 +1,175 @@
+diff --git a/internal/runstate/runstate.go b/internal/runstate/runstate.go
+index 49d1861..5240a63 100644
+--- a/internal/runstate/runstate.go
++++ b/internal/runstate/runstate.go
+@@ -46,6 +46,9 @@ type Snapshot struct {
+ 	FirstBashError       string     `json:"first_bash_error,omitempty"`
+ }
+ type State struct {
++	tempMu        sync.Mutex
++	temp          TempFolder
++	tempGranted   bool
+ 	mu            sync.Mutex
+ 	snapshot      Snapshot
+ 	save          func(Snapshot) error
+@@ -442,6 +445,10 @@ func (s *State) Executor(id int64) {
+ 	}
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
++	if s.snapshot.ExecutorID != id {
++		s.temp = TempFolder{}
++		s.tempGranted = false
++	}
+ 	s.snapshot.ExecutorID = id
+ 	_ = s.persist()
+ }
+diff --git a/internal/runstate/temp.go b/internal/runstate/temp.go
+new file mode 100644
+index 0000000..0cdbb89
+--- /dev/null
++++ b/internal/runstate/temp.go
+@@ -0,0 +1,58 @@
++package runstate
++
++import "errors"
++
++// TempFolder identifies one directory created specifically for a live execution.
++// Keep the directory identity and its grant in memory so neither survives restart.
++type TempFolder struct {
++	RunID                 string
++	AccountID, ExecutorID int64
++	Path                  string
++	Dev, Ino              uint64
++}
++
++func (s *State) PrepareTemp(account, executor int64, create func(string) (TempFolder, error)) (TempFolder, error) {
++	s.tempMu.Lock()
++	defer s.tempMu.Unlock()
++	s.mu.Lock()
++	id := s.snapshot.ID
++	valid := id != "" && account > 0 && executor > 0 && s.snapshot.ExecutorID == executor && s.snapshot.FinishedAt == nil
++	current := s.temp
++	s.mu.Unlock()
++	if !valid {
++		return TempFolder{}, errors.New("a live run on the selected VPS is required")
++	}
++	if current.Path != "" {
++		if current.AccountID != account || current.ExecutorID != executor {
++			return TempFolder{}, errors.New("execution scope changed")
++		}
++		return current, nil
++	}
++	tmp, err := create(id)
++	if err != nil {
++		return TempFolder{}, err
++	}
++	tmp.RunID, tmp.AccountID, tmp.ExecutorID = id, account, executor
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.snapshot.FinishedAt != nil || s.snapshot.ExecutorID != executor {
++		return TempFolder{}, errors.New("execution scope changed")
++	}
++	s.temp = tmp
++	return tmp, nil
++}
++
++func (s *State) CheckTemp(folder TempFolder) (active, granted bool) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	active = folder.Path != "" && s.temp == folder && s.snapshot.FinishedAt == nil && s.snapshot.ExecutorID == folder.ExecutorID
++	return active, active && s.tempGranted
++}
++
++func (s *State) GrantTemp(folder TempFolder) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if folder.Path != "" && s.temp == folder && s.snapshot.FinishedAt == nil && s.snapshot.ExecutorID == folder.ExecutorID {
++		s.tempGranted = true
++	}
++}
+diff --git a/web/src/components/transcript.tsx b/web/src/components/transcript.tsx
+index 8198014..dd8591c 100644
+--- a/web/src/components/transcript.tsx
++++ b/web/src/components/transcript.tsx
+@@ -241,13 +241,17 @@ function InterceptCard({
+     return () => { live = false; };
+   }, [pendingId, retry]);
+ 
+-  async function decide(decision: "allowed" | "denied") {
++  const scope = toolName === "execution_temp_file" && detail?.temp_approval
++    ? detail.temp_approval as { executor_id: number; vps: string; folder: string; file: string }
++    : null;
++
++  async function decide(decision: "allowed" | "denied" | "allowed_temp_run") {
+     if (step.inherited || !pendingId || deciding) return;
+     setDeciding(true);
+     try {
+       await api.interceptDecide(pendingId, decision);
+-      setDecided(decision);
+-      toast.success(decision === "allowed" ? "Execution allowed" : "Execution denied");
++      setDecided(decision === "allowed_temp_run" ? "allowed" : decision);
++      toast.success(decision === "allowed_temp_run" ? "Autorizado para esta pasta até o fim da execução" : decision === "allowed" ? "Execution allowed" : "Execution denied");
+     } catch (e) {
+       toast.error((e as Error).message);
+     } finally {
+@@ -279,6 +283,14 @@ function InterceptCard({
+             {inputStr && (
+               <p className="font-mono text-muted-foreground truncate">{inputStr}</p>
+             )}
++            {pending?.reason && <p className="break-words">{pending.reason}</p>}
++            {scope && (
++              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
++                <dt>VPS</dt><dd className="break-all">{scope.vps} (#{scope.executor_id})</dd>
++                <dt>Pasta</dt><dd className="break-all font-mono">{scope.folder}</dd>
++                <dt>Arquivo</dt><dd className="break-all font-mono">{scope.file}</dd>
++              </dl>
++            )}
+           </div>
+         </div>
+ 
+@@ -296,21 +308,28 @@ function InterceptCard({
+             {decided === "allowed" ? "Allowed" : decided === "timeout" ? "Timed out" : "Denied"}
+           </span>
+         ) : (
+-          <div className="flex shrink-0 gap-1.5">
++          <div className="flex flex-wrap gap-1.5">
+             <Button
+               size="sm"
+               className="h-6 px-2 text-xs"
+-              disabled={deciding || !pendingId}
++              disabled={deciding || pending?.status !== "pending" || (toolName === "execution_temp_file" && !detail)}
+               onClick={() => decide("allowed")}
+             >
+               <CheckIcon className="h-3 w-3" />
+-              Allow
++              {scope ? "Autorizar uma vez" : "Allow once"}
+             </Button>
++            {scope && (
++              <Button size="sm" variant="outline" className="h-6 px-2 text-xs"
++                disabled={deciding || pending?.status !== "pending"}
++                onClick={() => decide("allowed_temp_run")}>
++                Autorizar sempre nesta execução
++              </Button>
++            )}
+             <Button
+               size="sm"
+               variant="destructive"
+               className="h-6 px-2 text-xs"
+-              disabled={deciding || !pendingId}
++              disabled={deciding || pending?.status !== "pending"}
+               onClick={() => decide("denied")}
+             >
+               <XIcon className="h-3 w-3" />
+diff --git a/web/src/lib/api.ts b/web/src/lib/api.ts
+index e2283fd..704522d 100644
+--- a/web/src/lib/api.ts
++++ b/web/src/lib/api.ts
+@@ -1328,7 +1328,7 @@ export const api = {
+   // ---- intercept pending (ask) ----
+   interceptPending: () => get<{ pending: InterceptPending[] }>("/intercept/pending").then((r) => arr(r.pending)),
+   interceptGetOne: (id: number) => get<InterceptPending>(`/intercept/pending/${id}`),
+-  interceptDecide: (id: number, decision: "allowed" | "denied") =>
++  interceptDecide: (id: number, decision: "allowed" | "denied" | "allowed_temp_run") =>
+     post<{ ok: boolean }>(`/intercept/pending/${id}/decide`, { decision }),
+   interceptExecution: (id: number, conversationId?: number) =>
+     get<import("@/lib/types").InterceptExecution>(
