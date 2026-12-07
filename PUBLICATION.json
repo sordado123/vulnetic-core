@@ -37,6 +37,14 @@
       "directory": "publication/1.1.25",
       "complete_hosted_source": false,
       "patch_sha256": "08d7d8f4683ab8664241931afd97bc8925a5a46f516aa83f52c0f851ec336ab7"
+    },
+    {
+      "version": "1.1.26",
+      "revision": "80b7eaded843972433a1e8e7e44a3b10947fb1bb",
+      "previous_revision": "72fa7ece7ea37db95033341925ce00aeffc5ed59",
+      "directory": "publication/1.1.26",
+      "complete_hosted_source": false,
+      "patch_sha256": "04aa8429a9c3270b63903daffaadc011e3947337f68f546f26d095bc2a9235ec"
     }
   ]
 }

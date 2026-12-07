@@ -2589,8 +2589,8 @@
     },
     {
       "path": "PUBLICATION.json",
-      "bytes": 2064,
-      "sha256": "4b99a02a29f46215c5ec69412755900113caa6356ea42a09f37f0d0ef7913750"
+      "bytes": 2406,
+      "sha256": "61b79192017234508d24fba2181d265a3e94e3f8c2e3a2e1dc19cc564e3aaf16"
     },
     {
       "path": "README.md",
@@ -2754,8 +2754,8 @@
     },
     {
       "path": "SOURCE-VERSIONS.md",
-      "bytes": 9273,
-      "sha256": "417123e34e2424f3b0018032129e05f596adc18569c5e3f37ee2a3739fcf62d8"
+      "bytes": 9386,
+      "sha256": "1638680372aa2e646adf4659b3bfcb516388e5ce84783f80845e7eddef806e1b"
     },
     {
       "path": "sources/5dd361d9b11d/.dockerignore",
@@ -126421,6 +126421,16 @@
       "path": "publication/1.1.25/core.patch",
       "bytes": 6908,
       "sha256": "08d7d8f4683ab8664241931afd97bc8925a5a46f516aa83f52c0f851ec336ab7"
+    },
+    {
+      "path": "publication/1.1.26/release.json",
+      "bytes": 309,
+      "sha256": "653e5d3f800bc03c900a25563e16c9dd5e972207819b56cb3d65368b8c436847"
+    },
+    {
+      "path": "publication/1.1.26/core.patch",
+      "bytes": 3198,
+      "sha256": "04aa8429a9c3270b63903daffaadc011e3947337f68f546f26d095bc2a9235ec"
     }
   ]
 }

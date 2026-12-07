@@ -1,0 +1,53 @@
+diff --git a/web/src/components/transcript.tsx b/web/src/components/transcript.tsx
+index dd8591c..6e5746d 100644
+--- a/web/src/components/transcript.tsx
++++ b/web/src/components/transcript.tsx
+@@ -242,8 +242,9 @@ function InterceptCard({
+   }, [pendingId, retry]);
+ 
+   const scope = toolName === "execution_temp_file" && detail?.temp_approval
+-    ? detail.temp_approval as { executor_id: number; vps: string; folder: string; file: string }
++    ? detail.temp_approval as { executor_id: number; vps: string; folder: string; command?: string; file?: string }
+     : null;
++  const preview = scope?.command ?? (scope?.file ? `${scope.folder}/${scope.file}` : "");
+ 
+   async function decide(decision: "allowed" | "denied" | "allowed_temp_run") {
+     if (step.inherited || !pendingId || deciding) return;
+@@ -272,24 +273,27 @@ function InterceptCard({
+           <ShieldAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+           <div className="min-w-0 space-y-0.5">
+             <div className="flex items-center gap-1.5 font-medium">
+-              <span className="text-amber-700 dark:text-amber-400">Approval request</span>
++              <span className="text-amber-700 dark:text-amber-400">{scope ? `VPS ${scope.vps} (#${scope.executor_id})` : "Approval request"}</span>
++              {!scope && (
+               <code className="rounded bg-amber-100 dark:bg-amber-900/50 px-1 font-mono text-amber-800 dark:text-amber-300">
+                 {toolName}
+-              </code>
++              </code>)}
+               {pendingId && (
+                 <span className="text-muted-foreground">#{pendingId}</span>
+               )}
+             </div>
+-            {inputStr && (
++            {!scope && inputStr && (
+               <p className="font-mono text-muted-foreground truncate">{inputStr}</p>
+             )}
+-            {pending?.reason && <p className="break-words">{pending.reason}</p>}
+-            {scope && (
+-              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+-                <dt>VPS</dt><dd className="break-all">{scope.vps} (#{scope.executor_id})</dd>
+-                <dt>Pasta</dt><dd className="break-all font-mono">{scope.folder}</dd>
+-                <dt>Arquivo</dt><dd className="break-all font-mono">{scope.file}</dd>
+-              </dl>
++            {!scope && pending?.reason && <p className="break-words">{pending.reason}</p>}
++            {scope && preview && (
++              <div className="mt-2 flex items-start gap-1">
++                <pre aria-label={scope.command ? "Comando equivalente" : "Arquivo"} className="min-w-0 select-text whitespace-pre-wrap break-all rounded bg-muted px-2 py-1.5 font-mono">{preview}</pre>
++                {scope.command && <Button size="icon" variant="ghost" className="size-7 shrink-0" aria-label="Copiar comando" title="Copiar comando" onClick={async () => {
++                  try { await navigator.clipboard.writeText(preview); toast.success("Comando copiado"); }
++                  catch { toast.error("Selecione o comando para copiar"); }
++                }}><CopyIcon className="size-3" /></Button>}
++              </div>
+             )}
+           </div>
+         </div>
