@@ -4,6 +4,7 @@ This public source release covers the historical artifacts listed in binary-sour
 
 | Component | Source revision | Location |
 | --- | --- | --- |
+| Partial core update 1.1.27 | 883c5f5cef15bc16da1f37fa48ae6e14d75b372c | [Release files](publication/1.1.27/) |
 | Partial core update 1.1.26 | 80b7eaded843972433a1e8e7e44a3b10947fb1bb | [Release files](publication/1.1.26/) |
 | Partial core update 1.1.25 | 72fa7ece7ea37db95033341925ce00aeffc5ed59 | [Release files](publication/1.1.25/) |
 | **Partial core update 1.1.24** | 2f2cfb2cbdecf1f4ade56880a720bb3d53ba4bd3 | [Evidence handling and prompt updates](publication/1.1.24/) |

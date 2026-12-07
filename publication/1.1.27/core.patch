@@ -1,0 +1,101 @@
+diff --git a/internal/runstate/runstate.go b/internal/runstate/runstate.go
+index 5240a63..3898978 100644
+--- a/internal/runstate/runstate.go
++++ b/internal/runstate/runstate.go
+@@ -48,7 +48,6 @@ type Snapshot struct {
+ type State struct {
+ 	tempMu        sync.Mutex
+ 	temp          TempFolder
+-	tempGranted   bool
+ 	mu            sync.Mutex
+ 	snapshot      Snapshot
+ 	save          func(Snapshot) error
+@@ -447,7 +446,6 @@ func (s *State) Executor(id int64) {
+ 	defer s.mu.Unlock()
+ 	if s.snapshot.ExecutorID != id {
+ 		s.temp = TempFolder{}
+-		s.tempGranted = false
+ 	}
+ 	s.snapshot.ExecutorID = id
+ 	_ = s.persist()
+diff --git a/internal/runstate/temp.go b/internal/runstate/temp.go
+index 0cdbb89..2c476b9 100644
+--- a/internal/runstate/temp.go
++++ b/internal/runstate/temp.go
+@@ -3,7 +3,7 @@ package runstate
+ import "errors"
+ 
+ // TempFolder identifies one directory created specifically for a live execution.
+-// Keep the directory identity and its grant in memory so neither survives restart.
++// Keep the directory identity in memory so it does not survive restart.
+ type TempFolder struct {
+ 	RunID                 string
+ 	AccountID, ExecutorID int64
+@@ -42,17 +42,8 @@ func (s *State) PrepareTemp(account, executor int64, create func(string) (TempFo
+ 	return tmp, nil
+ }
+ 
+-func (s *State) CheckTemp(folder TempFolder) (active, granted bool) {
++func (s *State) CheckTemp(folder TempFolder) bool {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+-	active = folder.Path != "" && s.temp == folder && s.snapshot.FinishedAt == nil && s.snapshot.ExecutorID == folder.ExecutorID
+-	return active, active && s.tempGranted
+-}
+-
+-func (s *State) GrantTemp(folder TempFolder) {
+-	s.mu.Lock()
+-	defer s.mu.Unlock()
+-	if folder.Path != "" && s.temp == folder && s.snapshot.FinishedAt == nil && s.snapshot.ExecutorID == folder.ExecutorID {
+-		s.tempGranted = true
+-	}
++	return folder.Path != "" && s.temp == folder && s.snapshot.FinishedAt == nil && s.snapshot.ExecutorID == folder.ExecutorID
+ }
+diff --git a/web/src/components/transcript.tsx b/web/src/components/transcript.tsx
+index 6e5746d..f8042d3 100644
+--- a/web/src/components/transcript.tsx
++++ b/web/src/components/transcript.tsx
+@@ -246,13 +246,13 @@ function InterceptCard({
+     : null;
+   const preview = scope?.command ?? (scope?.file ? `${scope.folder}/${scope.file}` : "");
+ 
+-  async function decide(decision: "allowed" | "denied" | "allowed_temp_run") {
++  async function decide(decision: "allowed" | "denied") {
+     if (step.inherited || !pendingId || deciding) return;
+     setDeciding(true);
+     try {
+       await api.interceptDecide(pendingId, decision);
+-      setDecided(decision === "allowed_temp_run" ? "allowed" : decision);
+-      toast.success(decision === "allowed_temp_run" ? "Autorizado para esta pasta até o fim da execução" : decision === "allowed" ? "Execution allowed" : "Execution denied");
++      setDecided(decision);
++      toast.success(decision === "allowed" ? "Execution allowed" : "Execution denied");
+     } catch (e) {
+       toast.error((e as Error).message);
+     } finally {
+@@ -322,13 +322,6 @@ function InterceptCard({
+               <CheckIcon className="h-3 w-3" />
+               {scope ? "Autorizar uma vez" : "Allow once"}
+             </Button>
+-            {scope && (
+-              <Button size="sm" variant="outline" className="h-6 px-2 text-xs"
+-                disabled={deciding || pending?.status !== "pending"}
+-                onClick={() => decide("allowed_temp_run")}>
+-                Autorizar sempre nesta execução
+-              </Button>
+-            )}
+             <Button
+               size="sm"
+               variant="destructive"
+diff --git a/web/src/lib/api.ts b/web/src/lib/api.ts
+index 704522d..e2283fd 100644
+--- a/web/src/lib/api.ts
++++ b/web/src/lib/api.ts
+@@ -1328,7 +1328,7 @@ export const api = {
+   // ---- intercept pending (ask) ----
+   interceptPending: () => get<{ pending: InterceptPending[] }>("/intercept/pending").then((r) => arr(r.pending)),
+   interceptGetOne: (id: number) => get<InterceptPending>(`/intercept/pending/${id}`),
+-  interceptDecide: (id: number, decision: "allowed" | "denied" | "allowed_temp_run") =>
++  interceptDecide: (id: number, decision: "allowed" | "denied") =>
+     post<{ ok: boolean }>(`/intercept/pending/${id}/decide`, { decision }),
+   interceptExecution: (id: number, conversationId?: number) =>
+     get<import("@/lib/types").InterceptExecution>(
