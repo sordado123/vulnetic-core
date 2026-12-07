@@ -1,0 +1,234 @@
+diff --git a/db/intercept_detail.go b/db/intercept_detail.go
+index 5c49c7a..fd762ae 100644
+--- a/db/intercept_detail.go
++++ b/db/intercept_detail.go
+@@ -20,29 +20,30 @@ type InterceptContextEntry struct {
+ // InterceptAudit is captured at review time. It is deliberately excluded from
+ // polling/list responses; old rows have no audit instead of reconstructed data.
+ type InterceptAudit struct {
+-	RunID            string                  `json:"run_id,omitempty"`
+-	ToolUseID        string                  `json:"tool_use_id,omitempty"`
+-	Correlation      string                  `json:"correlation"` // exact | ambiguous | unavailable
+-	InputDigest      string                  `json:"input_digest"`
+-	UserMessage      string                  `json:"user_message"`
+-	UserTruncated    bool                    `json:"user_truncated,omitempty"`
+-	Context          []InterceptContextEntry `json:"context"`
+-	ContextTruncated bool                    `json:"context_truncated,omitempty"`
+-	CapturedAt       time.Time               `json:"captured_at"`
+-	ModelFallback    bool                    `json:"model_fallback,omitempty"`
+-	ModelInput       json.RawMessage         `json:"model_input,omitempty"`
+-	ModelInputDigest string                  `json:"model_input_digest,omitempty"`
+-	InitialAction    string                  `json:"initial_action"`
+-	InitialReason    string                  `json:"initial_reason"`
+-	EffectiveAction  string                  `json:"effective_action,omitempty"`
+-	DecisionReason   string                  `json:"decision_reason,omitempty"`
+-	RuleName         string                  `json:"rule_name,omitempty"`
+-	ConfigDigest     string                  `json:"config_digest,omitempty"`
+-	ProfileID        int64                   `json:"profile_id,omitempty"`
+-	ExecutionStatus  string                  `json:"execution_status"`
+-	Output           string                  `json:"output,omitempty"`
+-	OutputTruncated  bool                    `json:"output_truncated,omitempty"`
+-	ExecutionEndedAt *time.Time              `json:"execution_ended_at,omitempty"`
++	AdministrativePlan json.RawMessage         `json:"administrative_plan,omitempty"`
++	RunID              string                  `json:"run_id,omitempty"`
++	ToolUseID          string                  `json:"tool_use_id,omitempty"`
++	Correlation        string                  `json:"correlation"` // exact | ambiguous | unavailable
++	InputDigest        string                  `json:"input_digest"`
++	UserMessage        string                  `json:"user_message"`
++	UserTruncated      bool                    `json:"user_truncated,omitempty"`
++	Context            []InterceptContextEntry `json:"context"`
++	ContextTruncated   bool                    `json:"context_truncated,omitempty"`
++	CapturedAt         time.Time               `json:"captured_at"`
++	ModelFallback      bool                    `json:"model_fallback,omitempty"`
++	ModelInput         json.RawMessage         `json:"model_input,omitempty"`
++	ModelInputDigest   string                  `json:"model_input_digest,omitempty"`
++	InitialAction      string                  `json:"initial_action"`
++	InitialReason      string                  `json:"initial_reason"`
++	EffectiveAction    string                  `json:"effective_action,omitempty"`
++	DecisionReason     string                  `json:"decision_reason,omitempty"`
++	RuleName           string                  `json:"rule_name,omitempty"`
++	ConfigDigest       string                  `json:"config_digest,omitempty"`
++	ProfileID          int64                   `json:"profile_id,omitempty"`
++	ExecutionStatus    string                  `json:"execution_status"`
++	Output             string                  `json:"output,omitempty"`
++	OutputTruncated    bool                    `json:"output_truncated,omitempty"`
++	ExecutionEndedAt   *time.Time              `json:"execution_ended_at,omitempty"`
+ }
+ 
+ type InterceptDetail struct {
+diff --git a/web/src/components/approval-records.tsx b/web/src/components/approval-records.tsx
+index 484379b..1e03e07 100644
+--- a/web/src/components/approval-records.tsx
++++ b/web/src/components/approval-records.tsx
+@@ -332,7 +332,7 @@ export function ApprovalDetail({
+   let execution = audit ? executionLabels[audit.execution_status] : "Not recorded";
+   if (row.status === "pending") execution = "Not started";
+   if (audit && audit.correlation !== "exact" && audit.effective_action === "allow") execution = "No linked execution result";
+-  const command = typeof row.tool_input?.command === "string" ? row.tool_input.command : undefined;
++  const command = audit?.administrative_plan?.command ?? (typeof row.tool_input?.command === "string" ? row.tool_input.command : undefined);
+   let initialLabel = source(row) === "model" ? "Model initial decision" : "Rule initial decision";
+   if (audit?.model_fallback) initialLabel = "Model error fallback";
+ 
+diff --git a/web/src/components/operator-request-reply.tsx b/web/src/components/operator-request-reply.tsx
+index 059b1d8..7bab0ab 100644
+--- a/web/src/components/operator-request-reply.tsx
++++ b/web/src/components/operator-request-reply.tsx
+@@ -23,6 +23,12 @@ export function OperatorRequestReply({ item, onAnswered }: { item: OperatorReque
+   const label = INPUT_LABELS[spec.type] ?? "Reply needed";
+   const helper = spec.type === "session" && spec.target_url ? cookieExportHelper(spec.target_url) : "";
+ 
++  if (item.approval_id) {
++    const href = item.conversation_id ? `/chat/?c=${item.conversation_id}`
++      : item.task_id ? `/function/tasks/detail/?id=${item.task_id}&tab=sessions` : "/system/intercept/approvals/";
++    return <Button size="sm" variant="outline" asChild><a href={href}>Revisar exclusão</a></Button>;
++  }
++
+   function changeOpen(next: boolean) {
+     setOpen(next);
+     setError("");
+diff --git a/web/src/components/operator-requests.tsx b/web/src/components/operator-requests.tsx
+index 22ba652..e7405ae 100644
+--- a/web/src/components/operator-requests.tsx
++++ b/web/src/components/operator-requests.tsx
+@@ -13,6 +13,7 @@ import { INPUT_LABELS } from "@/lib/operator-input";
+ const Context = createContext<{ items: OperatorRequest[]; error: boolean; refresh: () => void }>({ items: [], error: false, refresh: () => {} });
+ export const useOperatorRequests = () => useContext(Context);
+ export function operatorRequestURL(item: OperatorRequest) {
++  if (item.approval_id && !item.conversation_id && !item.task_id) return "/system/intercept/approvals/";
+   return item.conversation_id ? `/chat/?c=${item.conversation_id}` : `/function/tasks/detail/?id=${item.task_id}&tab=sessions&intent=${item.intent_id}`;
+ }
+ 
+@@ -26,12 +27,20 @@ export function OperatorRequestsProvider({ children }: { children: ReactNode })
+     if (inFlight.current || !live.current) return;
+     inFlight.current = true;
+     try {
+-      const result = await api.operatorRequests();
++      const [result, approvals] = await Promise.all([api.operatorRequests(), api.interceptPending()]);
++      const deletionRequests: OperatorRequest[] = approvals
++        .filter((p) => p.tool_name === "request_file_deletion" && p.status === "pending")
++        .map((p) => ({
++          approval_id: p.id, task_id: Number(p.task_id ?? 0), conversation_id: p.conversation_id ?? 0,
++          intent_id: Number(/#(\d+)\s*$/.exec(p.agent_name)?.[1] ?? 0),
++          seq: p.id, title: "Autorizar exclusão", question: p.reason, created_at: p.created_at,
++        }));
++      result.items = [...result.items, ...deletionRequests];
+       if (!live.current) return;
+       setItems(result.items);
+       setError(false);
+-      const added = result.items.filter((item) => !seen.current.has(`${item.conversation_id}:${item.task_id}:${item.seq}`));
+-      for (const item of result.items) seen.current.add(`${item.conversation_id}:${item.task_id}:${item.seq}`);
++      const added = result.items.filter((item) => !seen.current.has(`${item.conversation_id}:${item.task_id}:${item.seq}:${item.approval_id ?? 0}`));
++      for (const item of result.items) seen.current.add(`${item.conversation_id}:${item.task_id}:${item.seq}:${item.approval_id ?? 0}`);
+       if (added.length) {
+         const first = added[0];
+         toast.info(added.length > 1 ? `${added.length} requests need your input` : "Your input is needed", { description: first.conversation_id ? `Chat #${first.conversation_id}` : `Task #${first.task_id} · Worker #${first.intent_id}`, action: { label: "Open", onClick: () => { window.location.href = operatorRequestURL(first); } } });
+@@ -61,14 +70,22 @@ export function OperatorRequestsButton() {
+       <h2 className="mb-2 text-sm font-semibold">Input requests</h2>
+       {error && <div className="mb-2 text-sm text-destructive">Notifications could not be refreshed. <Button size="sm" variant="outline" onClick={refresh}>Retry</Button></div>}
+       {!items.length && !error && <p className="text-sm text-muted-foreground">No questions waiting for your reply.</p>}
+-      <div className="space-y-3">{items.map((item) => <div key={`${item.conversation_id}:${item.task_id}:${item.seq}`} className="rounded-md border p-2 text-sm"><Link href={operatorRequestURL(item)} className="block rounded hover:underline focus-visible:outline-2 focus-visible:outline-ring"><span className="font-medium">{item.conversation_id ? `Chat #${item.conversation_id}` : `Task #${item.task_id} · Worker #${item.intent_id}`}</span><span className="mt-1 block line-clamp-2 text-muted-foreground">{item.question.replace(/^OPERATOR INPUT REQUESTED:\s*/, "")}</span></Link><div className="mt-2"><OperatorRequestReply item={item} onAnswered={refresh} /></div></div>)}</div>
++      <div className="space-y-3">{items.map((item) => (
++        <div key={`${item.conversation_id}:${item.task_id}:${item.seq}:${item.approval_id ?? 0}`} className="rounded-md border p-2 text-sm">
++          <Link href={operatorRequestURL(item)} className="block rounded hover:underline focus-visible:outline-2 focus-visible:outline-ring">
++            <span className="font-medium">{item.conversation_id ? `Chat #${item.conversation_id}` : `Task #${item.task_id} · Worker #${item.intent_id}`}</span>
++            <span className="mt-1 block line-clamp-2 text-muted-foreground">{item.question.replace(/^OPERATOR INPUT REQUESTED:\s*/, "")}</span>
++          </Link>
++          <div className="mt-2"><OperatorRequestReply item={item} onAnswered={refresh} /></div>
++        </div>
++      ))}</div>
+     </PopoverContent>
+   </Popover>;
+ }
+ 
+ export function PendingOperatorInput({ taskId, intentId, conversationId }: { taskId?: string; intentId?: string; conversationId?: number }) {
+   const { items, error, refresh } = useOperatorRequests();
+-  const item = items.find((entry) => conversationId ? entry.conversation_id === conversationId : String(entry.task_id) === taskId && String(entry.intent_id) === intentId);
++  const item = items.find((entry) => conversationId ? entry.conversation_id === conversationId : String(entry.task_id) === taskId && (entry.approval_id || String(entry.intent_id) === intentId));
+   if (!item || error) return null;
+-  return <div id={`operator-question-${item.seq}`} tabIndex={-1} role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"><span>{INPUT_LABELS[item.input?.type ?? "text"]}{item.input?.destination_hint ? ` · ${item.input.destination_hint}` : ""}</span><OperatorRequestReply item={item} onAnswered={refresh} /></div>;
++  return <div id={`operator-question-${item.seq}`} tabIndex={-1} role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"><span>{item.approval_id ? "Aguardando autorização de exclusão" : INPUT_LABELS[item.input?.type ?? "text"]}{item.input?.destination_hint ? ` · ${item.input.destination_hint}` : ""}</span><OperatorRequestReply item={item} onAnswered={refresh} /></div>;
+ }
+diff --git a/web/src/components/transcript.tsx b/web/src/components/transcript.tsx
+index f8042d3..5ddeb77 100644
+--- a/web/src/components/transcript.tsx
++++ b/web/src/components/transcript.tsx
+@@ -245,6 +245,9 @@ function InterceptCard({
+     ? detail.temp_approval as { executor_id: number; vps: string; folder: string; command?: string; file?: string }
+     : null;
+   const preview = scope?.command ?? (scope?.file ? `${scope.folder}/${scope.file}` : "");
++  const deletion = toolName === "request_file_deletion" && detail?.deletion_approval
++    ? detail.deletion_approval as { executor_id: number; vps: string; destination: string; command: string; paths: string[]; recursive: boolean; entries: number }
++    : null;
+ 
+   async function decide(decision: "allowed" | "denied") {
+     if (step.inherited || !pendingId || deciding) return;
+@@ -286,6 +289,21 @@ function InterceptCard({
+               <p className="font-mono text-muted-foreground truncate">{inputStr}</p>
+             )}
+             {!scope && pending?.reason && <p className="break-words">{pending.reason}</p>}
++            {deletion && (
++              <div className="space-y-2 pt-2">
++                <p>VPS {deletion.vps} (#{deletion.executor_id}) · Destino {deletion.destination}</p>
++                <pre className="select-text whitespace-pre-wrap break-all rounded bg-muted p-2">{deletion.paths.join("\n")}</pre>
++                <p>{deletion.entries} entradas · {deletion.recursive ? "Exclusão recursiva solicitada" : "Sem exclusão recursiva"} · Aprovação única, válida por cinco minutos.</p>
++                <details>
++                  <summary className="cursor-pointer">Comando completo</summary>
++                  <pre className="mt-2 max-h-80 select-text overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2">{deletion.command}</pre>
++                </details>
++                <Button size="sm" variant="outline" onClick={async () => {
++                  try { await navigator.clipboard.writeText(deletion.command); toast.success("Comando copiado"); }
++                  catch { toast.error("Selecione o comando para copiar"); }
++                }}><CopyIcon className="size-3" />Copiar comando</Button>
++              </div>
++            )}
+             {scope && preview && (
+               <div className="mt-2 flex items-start gap-1">
+                 <pre aria-label={scope.command ? "Comando equivalente" : "Arquivo"} className="min-w-0 select-text whitespace-pre-wrap break-all rounded bg-muted px-2 py-1.5 font-mono">{preview}</pre>
+@@ -316,11 +334,11 @@ function InterceptCard({
+             <Button
+               size="sm"
+               className="h-6 px-2 text-xs"
+-              disabled={deciding || pending?.status !== "pending" || (toolName === "execution_temp_file" && !detail)}
++              disabled={deciding || pending?.status !== "pending" || (toolName === "execution_temp_file" && !scope) || (toolName === "request_file_deletion" && !deletion)}
+               onClick={() => decide("allowed")}
+             >
+               <CheckIcon className="h-3 w-3" />
+-              {scope ? "Autorizar uma vez" : "Allow once"}
++              {scope || deletion ? "Autorizar uma vez" : "Allow once"}
+             </Button>
+             <Button
+               size="sm"
+@@ -330,7 +348,7 @@ function InterceptCard({
+               onClick={() => decide("denied")}
+             >
+               <XIcon className="h-3 w-3" />
+-              Deny
++              {deletion ? "Negar" : "Deny"}
+             </Button>
+           </div>
+         )}
+diff --git a/web/src/lib/api.ts b/web/src/lib/api.ts
+index e2283fd..f22e9d2 100644
+--- a/web/src/lib/api.ts
++++ b/web/src/lib/api.ts
+@@ -241,7 +241,7 @@ function interceptPageQuery(page: number, size: number, filter: InterceptApprova
+ 
+ export type SearchBackend = "mwmbl" | "ddgs" | "tavily" | "exa" | "linkup";
+ export interface OperatorInputSpec { type: "text" | "action" | "confirm_send_code" | "one_time_code" | "session"; target_url?: string; delivery?: string; destination_hint?: string }
+-export interface OperatorRequest { task_id: number; intent_id: number; conversation_id: number; seq: number; title: string; question: string; created_at: string; input?: OperatorInputSpec }
++export interface OperatorRequest { task_id: number; intent_id: number; conversation_id: number; seq: number; title: string; question: string; created_at: string; input?: OperatorInputSpec; approval_id?: number }
+ export interface AccountSearchSettings {
+ 	 fallbacks?: SearchBackend[];
+   enabled: boolean;
+diff --git a/web/src/lib/types.ts b/web/src/lib/types.ts
+index 3364d47..bc23ce5 100644
+--- a/web/src/lib/types.ts
++++ b/web/src/lib/types.ts
+@@ -1562,6 +1562,7 @@ export interface InterceptReviewInput {
+ 
+ // Immutable review snapshot plus separately recorded execution outcome.
+ export interface InterceptAudit {
++  administrative_plan?: { executor_id: number; vps: string; destination: string; command: string; paths: string[]; recursive: boolean; entries: number };
+   model_input?: InterceptReviewInput;
+   model_input_digest?: string;
+   run_id?: string;
