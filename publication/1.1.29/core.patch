@@ -1,0 +1,323 @@
+diff --git a/internal/norma/llm/sse.go b/internal/norma/llm/sse.go
+index 1471cee..1e9d0d8 100644
+--- a/internal/norma/llm/sse.go
++++ b/internal/norma/llm/sse.go
+@@ -3,6 +3,8 @@ package llm
+ import (
+ 	"bufio"
+ 	"bytes"
++	"encoding/json"
++	"fmt"
+ 	"io"
+ 	"strings"
+ )
+@@ -11,7 +13,8 @@ import (
+ // (event, data) pair of each message. Anthropic uses named events; OpenAI uses
+ // bare data lines. Both are handled.
+ type sseScanner struct {
+-	r *bufio.Reader
++	r           *bufio.Reader
++	seenPayload bool
+ }
+ 
+ func newSSEScanner(body io.Reader) *sseScanner {
+@@ -21,19 +24,95 @@ func newSSEScanner(body io.Reader) *sseScanner {
+ // next returns the next event's (type, data). event is "" for bare-data streams.
+ // Returns io.EOF at end of stream.
+ func (s *sseScanner) next() (event, data string, err error) {
++	event, data, err = s.nextFrame()
++	if err == nil {
++		s.seenPayload = true
++		if reported := streamError(data); reported != nil {
++			return "", "", reported
++		}
++	}
++	if err == io.EOF && !s.seenPayload {
++		return "", "", fmt.Errorf("provider_empty_stream: provider ended the response without SSE content: %w", io.ErrUnexpectedEOF)
++	}
++	return event, data, err
++}
++
++// Gateways may report an OpenAI-shaped error even on an Anthropic SSE route.
++func streamError(data string) error {
++	var envelope struct {
++		Error   json.RawMessage `json:"error"`
++		Type    string          `json:"type"`
++		Message string          `json:"message"`
++		Code    json.RawMessage `json:"code"`
++	}
++	if json.Unmarshal([]byte(data), &envelope) != nil {
++		return nil
++	}
++	rootError := envelope.Type == "error" || strings.HasSuffix(envelope.Type, "_error")
++	if (len(envelope.Error) == 0 || string(envelope.Error) == "null") && !rootError {
++		return nil
++	}
++	var detail struct {
++		Message string          `json:"message"`
++		Code    json.RawMessage `json:"code"`
++	}
++	message := "provider reported an error without a message"
++	if rootError && envelope.Message != "" {
++		detail.Message, detail.Code = envelope.Message, envelope.Code
++	} else if json.Unmarshal(envelope.Error, &detail) != nil {
++		var text string
++		if json.Unmarshal(envelope.Error, &text) == nil {
++			detail.Message = text
++		}
++	}
++	if detail.Message != "" {
++		message = detail.Message
++		if len(detail.Code) > 0 && string(detail.Code) != "null" {
++			message += " (code " + string(detail.Code) + ")"
++		}
++	}
++	if len(message) > 8192 {
++		message = message[:8192] + "…"
++	}
++	return fmt.Errorf("provider_stream_error: %s", message)
++}
++
++func (s *sseScanner) nextFrame() (event, data string, err error) {
+ 	var buf bytes.Buffer
++	var rawJSON bytes.Buffer
+ 	for {
+ 		line, rerr := s.r.ReadString('\n')
+ 		if rerr != nil && rerr != io.EOF {
+ 			return "", "", rerr
+ 		}
+ 		if rerr == io.EOF && line == "" {
++			if rawJSON.Len() > 0 {
++				return "", "", fmt.Errorf("provider_stream_error: incomplete JSON response in SSE stream: %w", io.ErrUnexpectedEOF)
++			}
+ 			if buf.Len() > 0 || event != "" {
+ 				return event, strings.TrimRight(buf.String(), "\n"), nil
+ 			}
+ 			return "", "", io.EOF
+ 		}
+ 		line = strings.TrimRight(line, "\r\n")
++		// Some gateways commit HTTP 200/SSE headers and then write a JSON error.
++		if rawJSON.Len() > 0 || (buf.Len() == 0 && event == "" && strings.HasPrefix(strings.TrimSpace(line), "{")) {
++			if rawJSON.Len()+len(line) > 16*1024 {
++				return "", "", fmt.Errorf("provider_stream_error: oversized JSON response in SSE stream")
++			}
++			rawJSON.WriteString(line)
++			rawJSON.WriteByte('\n')
++			if json.Valid(rawJSON.Bytes()) {
++				if reported := streamError(rawJSON.String()); reported != nil {
++					return "", "", reported
++				}
++				return "", "", fmt.Errorf("provider_stream_error: expected SSE events but received a JSON response")
++			}
++			if rerr == io.EOF {
++				return "", "", fmt.Errorf("provider_stream_error: incomplete JSON response in SSE stream: %w", io.ErrUnexpectedEOF)
++			}
++			continue
++		}
+ 		if line == "" {
+ 			if buf.Len() > 0 || event != "" {
+ 				return event, strings.TrimRight(buf.String(), "\n"), nil
+diff --git a/internal/norma/llm/stream_completion_test.go b/internal/norma/llm/stream_completion_test.go
+index d420d7f..ee50ec1 100644
+--- a/internal/norma/llm/stream_completion_test.go
++++ b/internal/norma/llm/stream_completion_test.go
+@@ -11,6 +11,38 @@ import (
+ 	"time"
+ )
+ 
++func TestGatewayStreamingErrorPreservesOriginalMessage(t *testing.T) {
++	for _, format := range []Format{FormatAnthropic, FormatOpenAI, FormatOpenAIResponses} {
++		for _, body := range []string{
++			"data: {\"error\":{\"message\":\"[502] quality validation — streaming no recognized content\",\"code\":502}}\n\n",
++			"data: {\"type\":\"error\",\"message\":\"[502] quality validation — streaming no recognized content\",\"code\":502}\n\n",
++			"{\"error\":{\"message\":\"[502] quality validation — streaming no recognized content\",\"code\":502}}",
++			"{\n\"error\":{\"message\":\"[502] quality validation — streaming no recognized content\",\"code\":502}\n}\n",
++		} {
++			t.Run(string(format)+"/"+body[:5], func(t *testing.T) {
++				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++					w.Header().Set("Content-Type", "text/event-stream")
++					io.WriteString(w, body)
++				}))
++				defer server.Close()
++				provider, err := NewProvider(Config{Format: format, BaseURL: server.URL, APIKey: "fixture", Model: "fixture", MaxRetries: -1})
++				if err != nil {
++					t.Fatal(err)
++				}
++				var failure error
++				for _, err := range provider.Stream(t.Context(), CompletionRequest{Messages: []Message{UserText("fixture")}}) {
++					if err != nil {
++						failure = err
++					}
++				}
++				if failure == nil || !strings.Contains(failure.Error(), "[502] quality validation — streaming no recognized content") {
++					t.Fatalf("original gateway error lost: %v", failure)
++				}
++			})
++		}
++	}
++}
++
+ func TestSSEFinalLineWithoutNewline(t *testing.T) {
+ 	for _, input := range []string{"data: final", "event: message\ndata: final", "data: first\ndata: final"} {
+ 		scan := newSSEScanner(strings.NewReader(input))
+diff --git a/internal/runstate/provider_stream_test.go b/internal/runstate/provider_stream_test.go
+new file mode 100644
+index 0000000..6dcb324
+--- /dev/null
++++ b/internal/runstate/provider_stream_test.go
+@@ -0,0 +1,22 @@
++package runstate
++
++import (
++	"errors"
++	"strings"
++	"testing"
++)
++
++func TestEmptyProviderResponseHasUsefulTerminalStatus(t *testing.T) {
++	state, err := New(Snapshot{ID: "fixture", ConversationID: 27}, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	state.Phase("model_thinking")
++	end := state.Finish(errors.New("provider_stream_error: [502] quality validation — streaming no recognized content; api_key=fixture-secret"))
++	if end.FinishedAt == nil || end.Phase != "finished" || end.Status != "blocked" || end.Code != "provider_empty_response" {
++		t.Fatalf("execution stayed active: %+v", end)
++	}
++	if !strings.Contains(end.Message, "[502] quality validation") || strings.Contains(end.Message, "fixture-secret") {
++		t.Fatalf("missing or unsafe diagnostic: %s", end.Message)
++	}
++}
+diff --git a/internal/runstate/runstate.go b/internal/runstate/runstate.go
+index 3898978..cde0df3 100644
+--- a/internal/runstate/runstate.go
++++ b/internal/runstate/runstate.go
+@@ -11,6 +11,8 @@ import (
+ 	"strings"
+ 	"sync"
+ 	"time"
++
++	"github.com/sordado123/vulnetic/internal/evidenceredact"
+ )
+ 
+ type Snapshot struct {
+@@ -257,6 +259,18 @@ func Classify(err error) (code, message, recovery string) {
+ 	}
+ 	t := strings.ToLower(err.Error())
+ 	switch {
++	case strings.Contains(t, "provider_empty_stream") || strings.Contains(t, "streaming no recognized content"):
++		message := evidenceredact.Text(err.Error())
++		if len(message) > 1600 {
++			message = message[:1600] + "…"
++		}
++		return "provider_empty_response", "The provider ended the stream without usable content. " + message, "Review the provider's original error and model configuration before continuing only unfinished work."
++	case strings.Contains(t, "provider_stream_error"):
++		message := evidenceredact.Text(err.Error())
++		if len(message) > 1600 {
++			message = message[:1600] + "…"
++		}
++		return "provider_stream", "The provider reported a streaming error. " + message, "Review the provider's original error before continuing only unfinished work."
+ 	case strings.Contains(t, "waiting_operator"):
+ 		return "waiting_operator", "Waiting for operator input.", "Reply to the delivered question to continue. Other independent Workers can continue."
+ 	case strings.Contains(t, "no llm configured") || strings.Contains(t, "no active llm profile") || strings.Contains(t, "llm not ready for chat"):
+diff --git a/web/src/app/(main)/chat/page.tsx b/web/src/app/(main)/chat/page.tsx
+index ba1764d..c4bccf8 100644
+--- a/web/src/app/(main)/chat/page.tsx
++++ b/web/src/app/(main)/chat/page.tsx
+@@ -523,6 +523,7 @@ function ChatView({
+   const [messages, setMessages] = React.useState<Activity[]>([]);
+   const [running, setRunning] = React.useState(false);
+   const [livePhase,setLivePhase]=React.useState("");
++  const [tailRevision, refreshTail] = React.useReducer((value: number) => value + 1, 0);
+   const [input, setInput] = React.useState(initial?.input ?? "");
+   const [sending, setSending] = React.useState(false);
+   const [stopping, setStopping] = React.useState(false);
+@@ -607,10 +608,13 @@ function ChatView({
+     if (!running) return;
+     let live = true;
+     let timer: ReturnType<typeof setTimeout>;
++    let request: AbortController | undefined;
+     const tick = async () => {
+       let keepPolling = true;
++      request = new AbortController();
++      const abortRequest = setTimeout(() => request?.abort(), 15000);
+       try {
+-        const r = await api.conversationMessages(conv.id, cursorRef.current);
++        const r = await api.conversationMessages(conv.id, cursorRef.current, request.signal);
+         if (!live) return;
+         if (r.items.length) {
+           setMessages((prev) => mergeActivities(prev, r.items));
+@@ -622,6 +626,7 @@ function ChatView({
+       } catch {
+         /* transient — keep polling */
+       } finally {
++        clearTimeout(abortRequest);
+         // Slow responses must not overlap another poll with the same cursor.
+         if (live && keepPolling) timer = setTimeout(() => void tick(), 1000);
+       }
+@@ -629,9 +634,10 @@ function ChatView({
+     void tick();
+     return () => {
+       live = false;
++      request?.abort();
+       clearTimeout(timer);
+     };
+-  }, [running, conv.id, onTitleMaybeChanged]);
++  }, [running, conv.id, onTitleMaybeChanged, tailRevision]);
+ 
+   const loadFocusPage = React.useCallback((before: number) => api.conversationHistory(conv.id, before, HISTORY_PAGE), [conv.id]);
+   const mergeFocusPage = React.useCallback((page: { items: Activity[]; hasMore: boolean }) => {
+@@ -828,7 +834,7 @@ function ChatView({
+ 
+       <ApprovalExecutionFocus focus={approvalFocus} history={focusHistory} />
+ 
+-      <ExecutionStatus kind="conversations" id={conv.id} onStop={running ? stop : undefined} onPhaseChange={setLivePhase} />
++      <ExecutionStatus kind="conversations" id={conv.id} onStop={running ? stop : undefined} onPhaseChange={setLivePhase} onSettled={refreshTail} />
+       <PendingOperatorInput conversationId={conv.id} />
+       {/* messages */}
+       <ScrollArea type="auto" className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
+diff --git a/web/src/components/execution-status.tsx b/web/src/components/execution-status.tsx
+index 26e56ce..15d8fb9 100644
+--- a/web/src/components/execution-status.tsx
++++ b/web/src/components/execution-status.tsx
+@@ -24,15 +24,24 @@ export const executionPhaseLabel = (phase:string) => phases[phase] ?? "Working
+ const tokens = (n:number) => new Intl.NumberFormat("en", {notation:"compact",maximumFractionDigits:1}).format(n);
+ const elapsed = (from:string,to:number) => `${Math.max(0,Math.floor((to-Date.parse(from))/1000))}s`;
+ 
+-export function ExecutionStatus({kind,id,onStop,onPhaseChange}:{kind:"tasks"|"conversations";id:string|number;onStop?:()=>void;onPhaseChange?:(phase:string)=>void}) {
++export function ExecutionStatus({kind,id,onStop,onPhaseChange,onSettled}:{kind:"tasks"|"conversations";id:string|number;onStop?:()=>void;onPhaseChange?:(phase:string)=>void;onSettled?:()=>void}) {
+   const [data,setData]=React.useState<ExecutionStatusResponse|null>(null);
+   const [error,setError]=React.useState(false);
+   const [now,setNow]=React.useState(Date.now());
++  const settledRun=React.useRef("");
++  React.useEffect(()=>{settledRun.current=""},[kind,id]);
+   React.useEffect(()=>{setData(null);setError(false);return poll(async signal=>{
+     try {const value=await api.executionRuns(kind,id,signal);if(!signal.aborted){setData(value);setError(false)}}
+     catch {if(!signal.aborted)setError(true)}
+   },5000)},[kind,id]);
+   const active=data?.items.filter(run=>run.status==="running") ?? [];
++  React.useEffect(()=>{
++    const latest=data?.items[0];
++    if(!error && latest?.finished_at && !data?.items.some(run=>run.status==="running") && settledRun.current!==latest.id){
++      settledRun.current=latest.id;
++      onSettled?.();
++    }
++  },[data,error,onSettled]);
+   const currentPhase=error ? "status_unavailable" : active[0]?.phase ?? "";
+   React.useEffect(()=>{onPhaseChange?.(currentPhase)},[currentPhase,onPhaseChange]);
+   React.useEffect(()=>{if(!active.length)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[active.length]);
+diff --git a/web/src/lib/api.ts b/web/src/lib/api.ts
+index f22e9d2..49fc84e 100644
+--- a/web/src/lib/api.ts
++++ b/web/src/lib/api.ts
+@@ -1131,8 +1131,8 @@ export const api = {
+     post<{ items: { id: number; ok: boolean; error?: string }[] }>("/conversations/delete/batch", { ids }),
+   // Incremental tail: steps after `since` (id ASC) — live poll + post-send fetch.
+   executionRuns: (kind: "tasks" | "conversations", id: string | number, signal?: AbortSignal) => get<ExecutionStatusResponse>(`/${kind}/${id}/runs`, signal),
+-  conversationMessages: (id: number, since = 0) =>
+-    get<{ items: Activity[]; cursor: number; running: boolean }>(`/conversations/${id}/messages?since=${since}`).then(
++  conversationMessages: (id: number, since = 0, signal?: AbortSignal) =>
++    get<{ items: Activity[]; cursor: number; running: boolean }>(`/conversations/${id}/messages?since=${since}`, signal).then(
+       (r) => ({ items: arr(r.items), cursor: r.cursor ?? 0, running: !!r.running }),
+     ),
+   // Reverse pagination: the latest `limit` steps (before=0) or the page of older
